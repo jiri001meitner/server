@@ -55,6 +55,29 @@ abstract class FetcherBase extends TestCase {
 		$this->registry = $this->createMock(IRegistry::class);
 	}
 
+	public function testInvalidateKeepsDataAndETag(): void {
+		$folder = $this->createMock(ISimpleFolder::class);
+		$file = $this->createMock(ISimpleFile::class);
+		$this->appData->method('getFolder')->with('/')->willReturn($folder);
+		$folder->method('getFile')->with($this->fileName)->willReturn($file);
+		$file->method('getContent')
+			->willReturn('{"timestamp":1200,"data":[{"id":"MyApp"}],"ncversion":"11.0.0.2","ETag":"\\"myETag\\""}');
+		$file->expects($this->once())
+			->method('putContent')
+			->with('{"timestamp":0,"data":[{"id":"MyApp"}],"ncversion":"11.0.0.2","ETag":"\\"myETag\\""}');
+
+		$this->fetcher->invalidate();
+	}
+
+	public function testInvalidateWithoutCache(): void {
+		$folder = $this->createMock(ISimpleFolder::class);
+		$this->appData->method('getFolder')->with('/')->willReturn($folder);
+		$folder->method('getFile')->with($this->fileName)->willThrowException(new NotFoundException());
+
+		$this->fetcher->invalidate();
+		$this->addToAssertionCount(1);
+	}
+
 	public function testGetWithAlreadyExistingFileAndUpToDateTimestampAndVersion(): void {
 		$this->config
 			->method('getSystemValueString')

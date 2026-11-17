@@ -205,6 +205,24 @@ abstract class Fetcher {
 	}
 
 	/**
+	 * Make the next get() ask the app store again, whatever the cache age.
+	 * The cached data and its ETag stay, so an unchanged list costs a 304.
+	 */
+	public function invalidate(): void {
+		try {
+			$file = $this->appData->getFolder('/')->getFile($this->fileName);
+			$jsonBlob = json_decode($file->getContent(), true);
+			if (!is_array($jsonBlob)) {
+				return;
+			}
+			$jsonBlob['timestamp'] = 0;
+			$file->putContent(json_encode($jsonBlob));
+		} catch (NotFoundException|GenericFileException) {
+			// Nothing cached, the next get() fetches anyway
+		}
+	}
+
+	/**
 	 * Get the currently Nextcloud version
 	 * @return string
 	 */
