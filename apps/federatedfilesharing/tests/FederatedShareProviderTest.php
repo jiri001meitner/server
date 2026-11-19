@@ -110,6 +110,7 @@ class FederatedShareProviderTest extends \Test\TestCase {
 	}
 
 	protected function tearDown(): void {
+		$this->connection->getQueryBuilder()->delete('federated_reshares')->executeStatement();
 		$this->connection->getQueryBuilder()->delete('share')->executeStatement();
 
 		parent::tearDown();
@@ -125,6 +126,9 @@ class FederatedShareProviderTest extends \Test\TestCase {
 	#[\PHPUnit\Framework\Attributes\DataProvider(methodName: 'dataTestCreate')]
 	public function testCreate(?\DateTime $expirationDate, ?string $expectedDataDate): void {
 		$share = $this->shareManager->newShare();
+		$attributes = $share->newAttributes();
+		$attributes->setAttribute('example', 'targets', ['blank']);
+		$share->setAttributes($attributes);
 
 		/** @var File&MockObject $node */
 		$node = $this->createMock(File::class);
@@ -161,7 +165,11 @@ class FederatedShareProviderTest extends \Test\TestCase {
 				IShare::TYPE_REMOTE,
 				19
 			)
-			->willReturn(true);
+			->willReturnCallback(function (...$arguments): bool {
+				$stored = $this->provider->getShareById((string)$arguments[3]);
+				self::assertSame(['blank'], $stored->getAttributes()?->getAttribute('example', 'targets'));
+				return true;
+			});
 
 		$this->rootFolder->expects($this->never())->method($this->anything());
 
@@ -192,6 +200,7 @@ class FederatedShareProviderTest extends \Test\TestCase {
 			'accepted' => 0,
 			'token' => 'token',
 			'expiration' => $expectedDataDate,
+			'attributes' => '[["example","targets",["blank"]]]',
 		];
 		foreach (array_keys($expected) as $key) {
 			$this->assertEquals($expected[$key], $data[$key], "Assert that value for key '$key' is the same");
@@ -207,10 +216,18 @@ class FederatedShareProviderTest extends \Test\TestCase {
 		$this->assertEquals(19, $share->getPermissions());
 		$this->assertEquals('token', $share->getToken());
 		$this->assertEquals($expirationDate, $share->getExpirationDate());
+		$this->assertSame(['blank'], $share->getAttributes()?->getAttribute('example', 'targets'));
 	}
 
-	public function testCreateSameNameAsMountedFederatedShare(): void {
-		// shareOwner has a federated share mounted at /myFile, but the shared node is another one with the same name
+	public static function dataTestCreateWithMountedFederatedShare(): array {
+		return [
+			'same node' => [true],
+			'same name' => [false],
+		];
+	}
+
+	#[\PHPUnit\Framework\Attributes\DataProvider('dataTestCreateWithMountedFederatedShare')]
+	public function testCreateWithMountedFederatedShare(bool $reshare): void {
 		$qb = $this->connection->getQueryBuilder();
 		$qb->insert('share_external')
 			->values([
@@ -228,6 +245,9 @@ class FederatedShareProviderTest extends \Test\TestCase {
 			->executeStatement();
 
 		$share = $this->shareManager->newShare();
+		$attributes = $share->newAttributes();
+		$attributes->setAttribute('example', 'enabled', true);
+		$share->setAttributes($attributes);
 
 		$node = $this->createMock(File::class);
 		$node->method('getId')->willReturn(42);
@@ -242,7 +262,7 @@ class FederatedShareProviderTest extends \Test\TestCase {
 			->setTarget('/myFile');
 
 		$mountedShare = $this->createMock(Folder::class);
-		$mountedShare->method('getId')->willReturn(43);
+		$mountedShare->method('getId')->willReturn($reshare ? 42 : 43);
 		$userFolder = $this->createMock(IUserFolder::class);
 		$userFolder->method('get')
 			->with('/myFile')
@@ -255,9 +275,10 @@ class FederatedShareProviderTest extends \Test\TestCase {
 		$this->addressHandler->method('generateRemoteURL')
 			->willReturn('http://localhost/');
 
-		$this->notifications->expects($this->never())
-			->method('requestReShare');
-		$this->notifications->expects($this->once())
+		$this->notifications->expects($reshare ? $this->once() : $this->never())
+			->method('requestReShare')
+			->willReturn(['token', 'remote-id']);
+		$this->notifications->expects($reshare ? $this->never() : $this->once())
 			->method('sendRemoteShare')
 			->willReturn(true);
 
@@ -267,8 +288,9 @@ class FederatedShareProviderTest extends \Test\TestCase {
 			$this->connection->getQueryBuilder()->delete('share_external')->executeStatement();
 		}
 
-		$this->assertEquals('shareOwner', $share->getShareOwner());
+		$this->assertEquals($reshare ? 'remoteOwner@remote.test' : 'shareOwner', $share->getShareOwner());
 		$this->assertEquals('token', $share->getToken());
+		$this->assertTrue($this->provider->getShareById($share->getId())->getAttributes()?->getAttribute('example', 'enabled'));
 	}
 
 	public function testCreateCouldNotFindServer(): void {
@@ -534,12 +556,16 @@ class FederatedShareProviderTest extends \Test\TestCase {
 
 		$share->setPermissions(1);
 		$share->setExpirationDate($expirationDate);
+		$attributes = $share->newAttributes();
+		$attributes->setAttribute('example', 'enabled', true);
+		$share->setAttributes($attributes);
 		$this->provider->update($share);
 
 		$share = $this->provider->getShareById($share->getId());
 
 		$this->assertEquals(1, $share->getPermissions());
 		$this->assertEquals($expirationDate, $share->getExpirationDate());
+		$this->assertTrue($share->getAttributes()?->getAttribute('example', 'enabled'));
 	}
 
 	public static function dataTestUpdate(): array {
