@@ -152,4 +152,20 @@ test.describe('Files: right click actions menu', () => {
 		// the menu either starts at the cursor or ends at the cursor
 		expect(Math.min(Math.abs(final.y - cursorY), Math.abs(final.y + final.h - cursorY)), log).toBeLessThan(50)
 	})
+
+	test('opens again by right click after closing it with reduced motion', async ({ page, filesListPage }) => {
+		await page.emulateMedia({ reducedMotion: 'reduce' })
+		// The reduced motion theme disables the transitions, so the menu never emits `closed`
+		await expect.poll(() => page.evaluate(() => getComputedStyle(document.body).getPropertyValue('--animation-quick'))).toBe('0')
+
+		const row = filesListPage.getRowForFile('file-02.txt')
+		const toggle = row.getByRole('button', { name: 'Actions' })
+		await rightClick(row)
+		await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+		await page.keyboard.press('Escape')
+		await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+
+		await rightClick(row)
+		await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+	})
 })
