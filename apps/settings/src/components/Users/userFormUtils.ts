@@ -99,7 +99,7 @@ export function userToFormData(user, allGroups, quotaOptions, serverLanguages) {
 
 	return {
 		username: user.id,
-		displayName: user.displayname ?? '',
+		displayName: user.displayLabel ?? '',
 		password: '',
 		email: user.email ?? '',
 		groups,
